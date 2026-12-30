@@ -249,6 +249,29 @@ def main():
         print(f"construction minus other, {name}:", tuple(np.round(q["con"], 1).tolist()))
     q = ols(split(panel(S)), ["con", *ctl], fe)[0]
     print("construction minus other, guaranteed bonds only:", tuple(np.round(q["con"], 1).tolist()))
+    both = set(c.month[(c.sec == 1) & c.construction]) & set(c.month[(c.sec == 1) & ~c.construction])
+    x = split(c[c.month.isin(both)])
+    q = ols(x, ["sec", "con", *ctl], fe)[0]
+    print("same, only the", len(both), "months with both groups:", tuple(np.round(q["con"], 1).tolist()), "guaranteed bonds", int(x.sec.sum()))
+
+    # Does it matter whether the guarantee text names interest?
+    for name, x, f in (("corporate bonds", c, fe), ("debentures of the guarantor", k, ["bank", "years", "month"])):
+        q = ols(x.assign(names=x.sec * x.interest), ["sec", "names", *ctl], f)[0]
+        print(f"guarantee text names interest minus other, {name}:", tuple(np.round(q["names"], 1).tolist()), int((x.sec * x.interest).sum()))
+
+    # 2026: guaranteed bonds and bank debentures against corporate bonds, issues since 2022
+    x = panel(S, B, U)
+    x = x[x.day >= "2022"].assign(deb=lambda v: (v.kind == "bank") * 1.0)
+    x = x.assign(sec26=x.sec * (x.day >= "2026"), deb26=x.deb * (x.day >= "2026"))
+    q = ols(x, ["sec", "deb", "sec26", "deb26", *ctl], fe)
+    print("since 2022, against corporate bonds:", {n: tuple(np.round(q[0][n], 1).tolist()) for n in ("sec", "deb", "sec26", "deb26")}, "n", q[1],
+          "| 2026 issues", int(x.sec26.sum()), int(x.deb26.sum()))
+    x = k.assign(sec26=k.sec * (k.day >= "2026"))
+    q = ols(x, ["sec", "sec26", *ctl], ["bank", "years", "month"])[0]
+    print("against debentures of the guarantor, change in 2026:", tuple(np.round(q["sec26"], 1).tolist()))
+    for cut in ("2023-09-20", "2024-09-20", "2025-09-20"):
+        q = ols(split(c).assign(post=c.sec * (c.day >= cut), conpost=c.sec * c.construction * (c.day >= cut)), ["sec", "con", "post", "conpost", *ctl], fe)[0]
+        print("extra change for construction after", cut, tuple(np.round(q["conpost"], 1).tolist()))
     lead = [ols(c[lambda x: ~((x.sec == 1) & (x.GuaranteeDescription.str[:6] == b))], ["sec", *ctl], fe)[0]["sec"][0]
             for b in S.GuaranteeDescription.str[:6].unique()]
     print("leaving out one guarantor at a time: %.1f to %.1f" % (min(lead), max(lead)))

@@ -10,8 +10,8 @@ This is research code, not investment advice.
 - They pay about 22 basis points more than senior debentures of the same guaranteeing bank (regression with bank, tenor and month effects, standard error 2.9). Matched within 90 days, the median is 28.0 (22 bonds).
 - When issue size and repayment type are also matched, the gap is 5.0 within 30 days (9 bonds, not significant) and 10.3 within 90 days (20 bonds, 95% interval 3.2 to 18.5).
 - Without the five largest unsecured issuers as controls, the median is 5.0 within 30 days (21 bonds) and 16.0 within 90 days (47 bonds). The regression without them gives 11.1.
-- 94 of the 136 guaranteed bonds are issued by construction companies. Against corporate bonds the regression gap is 13.2 for them and 5.4 (standard error 2.9) for other issuers. Against the debentures of the guarantor it is 22 for both.
-- The gap is larger in 2026 and is not detectable for guarantors rated twA (10 bonds).
+- 94 of the 136 guaranteed bonds are issued by construction companies. Against corporate bonds the regression gap is 13.2 for them and 5.4 (standard error 2.9) for other issuers, but the matched medians are 11.8 and 10.5, so the evidence on the industry is mixed. Against the debentures of the guarantor the gap is 22 for both.
+- The gap to corporate bonds is larger in 2026, but the same holds for senior bank debentures. It is not detectable for guarantors rated twA (10 bonds).
 - The guarantee code in the open data files does not flag guaranteed bonds that are also subordinated. 26 such bonds are identified and analyzed separately.
 
 **Correction, 30 December 2026.** The first version treated those 26 bonds as senior and reported 12.5 basis points (84 bonds) and regression estimates of 35 to 39. It also compared tranches with different guarantors using 20 pairs; 10 remain. The analysis of persistence was removed.
