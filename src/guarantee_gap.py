@@ -6,8 +6,10 @@
 Input: data/issuance/*.json, the TPEx issuance files (Open Government Data License, data.gov.tw 11405 and 11404).
 Nothing is downloaded.
 
-- Rating: the bond's own rating; otherwise the guarantor's (guaranteed), the issuer's (senior unsecured), or the
-  issuer's lowered by one notch (subordinated). This is the published TPEx rule.
+- Rating: the bond's own rating; otherwise the guarantor's (guaranteed) or the issuer's (unsecured), lowered by
+  one notch if the bond is subordinated. This is the published TPEx rule.
+- Seniority: the file has one code for guarantee and seniority, so a guaranteed subordinated bond looks like any other
+  guaranteed bond. data/seniority_corrections.csv lists the bonds found to be subordinated, with sources.
 - Match: every guaranteed bond against the average of all unsecured corporate bonds with the same notch, a tenor within
   0.5 years and an issue date within N days. Bootstrap intervals resample issuers of guaranteed bonds.
 """
@@ -25,8 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data/issuance"
 FILES = {"bond_ISSBD4_data": "corporate", "bond_ISSBD3_data": "bank"}
 NOTCHES = ["twAAA", "twAA+", "twAA", "twAA-", "twA+", "twA", "twA-", "twBBB+", "twBBB"]
-TYPES = {"2": "Unsecured", "1": "Bank-guaranteed", "5": "Subordinated"}
-CUTS = ("2023-01-01", "2024-01-01", "2025-01-01")
+TYPES = {"2": "Unsecured", "1": "Bank-guaranteed", "5": "Subordinated", "1s": "Guaranteed, subordinated"}   # 1s: see corrections
 
 
 def notch(x):
@@ -41,8 +42,8 @@ def rating(bond, issuer, guarantor, code):
     own = notch(bond)
     if own:
         return own
-    r = notch(guarantor if code == "1" else issuer)
-    if r and code == "5":
+    r = notch(guarantor if code in ("1", "1s") else issuer)
+    if r and code in ("5", "1s"):
         k = NOTCHES.index(r) + 1
         r = NOTCHES[k] if k < len(NOTCHES) else None
     return r
@@ -57,9 +58,11 @@ def load():
     d["tenor"] = (pd.to_numeric(d.TenorYear, errors="coerce").fillna(0) + pd.to_numeric(d.TenorMonth, errors="coerce").fillna(0) / 12)
     d["amount"] = pd.to_numeric(d.IssueAmount, errors="coerce")
     d["lamt"], d["amort"] = np.log(d.amount), (d.PrincipalRepayment == "2") * 1.0
-    d["issuer"], d["type"] = d.IssuerName.str.strip(), d.Guaranteed.map(TYPES)
-    d["rating"] = [rating(*r) for r in zip(d.BondRating, d.IssuerRating, d.GuarantorRating, d.Guaranteed)]
-    d["life"] = d.IssuerName.str.contains("壽")
+    sub = d.BondCode.isin(pd.read_csv(ROOT / "data/seniority_corrections.csv").code)
+    d["code"] = d.Guaranteed.mask(sub, d.Guaranteed.map({"1": "1s", "2": "5"}))
+    d["issuer"], d["type"] = d.IssuerName.str.strip(), d.code.map(TYPES)
+    d["rating"] = [rating(*r) for r in zip(d.BondRating, d.IssuerRating, d.GuarantorRating, d.code)]
+    d["interest"] = d.GuaranteeDescription.str.contains("利息|從屬")                    # text names interest or accessory debts
     keep = [("with a maturity date", d.maturity.notna()),
             ("fixed positive coupon in New Taiwan dollars", (d.y > 0) & (d.InterestBasis == "1") & (d.Currency == "1")),
             ("issued by the data date", d.day.notna() & (d.day <= asof)),
@@ -127,17 +130,6 @@ def twins(S):
     return pd.DataFrame(out, columns=["issuer", "day", "tenor", "high", "low", "notches", "diff"])
 
 
-def persistence(r, cut, n_perm=5000):
-    """Spearman correlation across issuers of the mean gap before (two or more issue dates) and after a cutoff."""
-    d = r.groupby(["issuer", "day"], as_index=False)["diff"].mean()
-    a, b = d[d.day < cut].groupby("issuer")["diff"].agg(["mean", "size"]), d[d.day >= cut].groupby("issuer")["diff"].mean()
-    m = a[a["size"] >= 2].join(b.rename("later"), how="inner")
-    x, y = (stats.rankdata(m[c]) for c in ("mean", "later"))
-    rho, rng = np.corrcoef(x, y)[0, 1], np.random.default_rng(0)
-    p = (sum(abs(np.corrcoef(rng.permutation(x), y)[0, 1]) >= abs(rho) - 1e-12 for _ in range(n_perm)) + 1) / (n_perm + 1)
-    return len(m), rho, p
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="results")
@@ -155,8 +147,8 @@ def main():
     S = d[d.type == "Bank-guaranteed"]
     U = d[(d.type == "Unsecured") & (d.kind == "corporate")]
     B = d[(d.type == "Unsecured") & (d.kind == "bank")]
-    print("guaranteed with issuer rating", int(S.IssuerRating.map(notch).notna().sum()), "| first issue", S.day.min().date(),
-          "| life insurers", int(S.life.sum()), sorted(S[S.life].issuer.unique()))
+    print("guaranteed with own rating", int(S.BondRating.map(notch).notna().sum()), "| with issuer rating",
+          int(S.IssuerRating.map(notch).notna().sum()), "| first issue", S.day.min().date())
 
     rows = []
     for t in TYPES.values():
@@ -174,7 +166,7 @@ def main():
     specs = [("Within 30 days (baseline)", base), ("Within 7 days", match(S, U, 7)), ("Within 90 days", match(S, U, 90)),
              ("Similar size and same repayment", match(S, U, size=2, amort=True)),
              ("Excluding five largest unsecured issuers", match(S, U[~U.issuer.isin(big)])),
-             ("Excluding life insurers", match(S[~S.life], U[~U.life])), ("Issued in 2026", match(S[S.day >= "2026"], U)),
+             ("Guarantee text names interest", match(S[S.interest], U)), ("Issued in 2026", match(S[S.day >= "2026"], U)),
              ("Issued before 2026", match(S[S.day < "2026"], U)), ("Controls: senior bank debentures", match(S, B))]
     rows = []
     for name, r in specs:
@@ -182,14 +174,16 @@ def main():
         rows.append(f"{name} & {s['n']} & {s['issuers']} & {s['median']:.1f} & [{s['lo']:.1f}, {s['hi']:.1f}] & {s['mean']:.1f} & "
                     f"{100 * s['positive']:.0f}\\% & " + ("$<$0.001" if s["p"] < 0.001 else f"{s['p']:.3f}") + " \\\\")
     write("tab_match.tex", rows)
+    G = d[d.type == "Guaranteed, subordinated"]
+    coded = pd.concat([S, G.assign(rating=[rating(*r) for r in zip(G.BondRating, G.IssuerRating, G.GuarantorRating, G.Guaranteed)])])
+    print("seniority ignored, as coded in the file:", {k: round(float(v), 3) for k, v in summary(match(coded, U)).items()})
     print("baseline: largest tenor difference %.2f years, mean date difference %.1f days, median controls %d" %
           (base.d_tenor.abs().max(), base.d_days.mean(), base.controls.median()))
 
     c = pd.concat([S, U]).assign(sec=lambda x: (x.type == "Bank-guaranteed") * 1.0, month=lambda x: x.day.dt.strftime("%Y%m"),
                                  years=lambda x: x.tenor.round().astype(int))
     fe = ["rating", "years", "month"]
-    res = [ols(c, ["sec"], fe), ols(c, ["sec", "amort", "lamt"], fe), ols(c[~c.life], ["sec", "amort", "lamt"], fe),
-           ols(c[~c.life & (c.day >= "2022")], ["sec", "amort", "lamt"], fe)]
+    res = [ols(c, ["sec"], fe), ols(c, ["sec", "amort", "lamt"], fe), ols(c[c.day >= "2022"], ["sec", "amort", "lamt"], fe)]
     rows = []
     for v, name in (("sec", "Bank-guaranteed"), ("amort", "Amortizing"), ("lamt", "Log issue size")):
         rows.append(f"{name} & " + " & ".join(f"{r[0][v][0]:.1f}" if v in r[0] else "" for r in res) + " \\\\")
@@ -199,9 +193,9 @@ def main():
              "Adjusted $R^2$ & " + " & ".join(f"{r[3]:.2f}" for r in res) + " \\\\"]
     write("tab_reg.tex", rows)
 
-    print("coupon change per notch down, tenor and month effects, excluding life insurers")
+    print("coupon change per notch down, tenor and month effects")
     for name, x in (("unsecured corporate", U), ("guaranteed", S)):
-        x = x[~x.life].assign(k=lambda v: v.rating.map(NOTCHES.index), month=lambda v: v.day.dt.strftime("%Y%m"),
+        x = x.assign(k=lambda v: v.rating.map(NOTCHES.index), month=lambda v: v.day.dt.strftime("%Y%m"),
                               years=lambda v: v.tenor.round().astype(int))
         (b, se), n, _, _ = (lambda r: (r[0]["k"], *r[1:]))(ols(x, ["k"], ["years", "month"]))
         print(f"  {name}: {b:.1f} ({se:.1f}), n={n}")
@@ -212,16 +206,6 @@ def main():
     print("same issuer, day and tenor, different guarantor rating:", len(t), "pairs,", len(e), "issue dates,", t.issuer.nunique(), "issuers;",
           "equal coupons in", int((t["diff"] == 0).sum()), "pairs; notches apart", t.notches.describe()[["min", "50%", "max"]].tolist())
     print(e.to_string())
-
-    m = match(U, U)
-    rows = []
-    for cut in CUTS:
-        n, rho, p = persistence(m, cut)
-        h, z = 1.96 / np.sqrt(n - 3), np.arctanh(rho)
-        rows.append(f"{cut[:4]} & {n} & {rho:.2f} & [{np.tanh(z - h):.2f}, {np.tanh(z + h):.2f}] & {p:.3f} & "
-                    f"{np.tanh((1.96 + 0.8416) / np.sqrt(n - 3)):.2f} \\\\")
-    write("tab_persist.tex", rows)
-    print("unsecured corporate bonds with peers", len(m), "issuers", m.issuer.nunique())
 
     import matplotlib
     matplotlib.use("Agg")

@@ -27,6 +27,7 @@ class Rating(unittest.TestCase):
         self.assertEqual(g.rating("", "twA", "twAA", "1"), "twAA")           # guarantor
         self.assertEqual(g.rating("", "twA", "twAA", "2"), "twA")            # issuer
         self.assertEqual(g.rating("", "twA", "", "5"), "twA-")               # one notch lower
+        self.assertEqual(g.rating("", "twAAA", "twAA", "1s"), "twAA-")       # guaranteed and subordinated
         self.assertIsNone(g.rating("", "twBBB", "", "5"))
         self.assertIsNone(g.rating("", "twA", "", "1"))                      # issuer rating is not used for guaranteed
 
@@ -65,19 +66,16 @@ class Other(unittest.TestCase):
         self.assertEqual((n, G), (400, 40))
         self.assertGreater(r2, 0.9)
 
-    def test_persistence(self):
-        rows = [(f"i{i}", d, float(i)) for i in range(12) for d in ("2020-01-01", "2020-02-01", "2021-01-01")]
-        r = pd.DataFrame(rows, columns=["issuer", "day", "diff"]).assign(day=lambda x: pd.to_datetime(x.day))
-        n, rho, p = g.persistence(r, "2020-06-01", 200)
-        self.assertEqual(n, 12)
-        self.assertAlmostEqual(rho, 1)
-        self.assertLess(p, 0.05)
-
     def test_data(self):
         d, steps = g.load()
         self.assertEqual(steps[0][1], 1497)
         self.assertEqual(steps[-1][1], len(d))
         self.assertTrue(d.BondCode.is_unique and d.y.gt(0).all() and d.rating.isin(g.NOTCHES).all())
+        fix = pd.read_csv(g.ROOT / "data/seniority_corrections.csv")
+        self.assertTrue(fix.code.is_unique and fix.code.isin(d.BondCode).all())
+        self.assertEqual(d[d.code.isin(["1s"])].shape[0], 26)
+        text = d.GuaranteeDescription.str.contains("次順位")
+        self.assertFalse((text & d.code.isin(["1", "2"])).any())              # no subordinated text left in the senior groups
 
 
 if __name__ == "__main__":
