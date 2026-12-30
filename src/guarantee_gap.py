@@ -163,9 +163,11 @@ def main():
           int(S.IssuerRating.map(notch).notna().sum()), "| first issue", S.day.min().date())
 
     rows = []
-    for t in TYPES.values():
+    label = d.type.mask((d.type == "Unsecured") & (d.kind == "corporate"), "Unsecured corporate").mask(
+        (d.type == "Unsecured") & (d.kind == "bank"), "Senior bank debentures")
+    for t in ("Unsecured corporate", "Senior bank debentures", *list(TYPES.values())[1:]):
         for g in ("All", "twAAA", "twAA", "twA", "twBBB"):
-            x = d[(d.type == t) & ((g == "All") | (d.rating.str.rstrip("+-") == g))]
+            x = d[(label == t) & ((g == "All") | (d.rating.str.rstrip("+-") == g))]
             if len(x):
                 rows.append(f"{t if g == 'All' else ''} & {g} & {len(x)} & {x.issuer.nunique()} & {x.y.median() / 100:.2f} & "
                             f"{x.tenor.median():.0f} & {x.amount.median() / 1e9:.1f} & {x.day.dt.year.median():.0f} \\\\")
@@ -179,6 +181,7 @@ def main():
              ("Similar size and same repayment", match(S, U, size=2, amort=True)),
              ("\\quad within 90 days", match(S, U, 90, size=2, amort=True)),
              ("Excluding five largest unsecured issuers", match(S, U[~U.issuer.isin(big)])),
+             ("\\quad within 90 days ", match(S, U[~U.issuer.isin(big)], 90)),
              ("Guarantee text names interest", match(S[S.interest], U)), ("Issued in 2026", match(S[S.day >= "2026"], U)),
              ("Issued before 2026", match(S[S.day < "2026"], U)), ("Controls: senior bank debentures", match(S, B))]
     rows = []
@@ -187,6 +190,8 @@ def main():
         rows.append(f"{name} & {s['n']} & {s['issuers']} & {s['median']:.1f} & [{s['lo']:.1f}, {s['hi']:.1f}] & {s['mean']:.1f} & "
                     f"{100 * s['positive']:.0f}\\% & " + ("$<$0.001" if s["p"] < 0.001 else f"{s['p']:.3f}") + " \\\\")
     write("tab_match.tex", rows)
+    few = specs[5][1].code
+    print("bonds matched without the five largest, gap to all controls:", {k: round(float(v), 1) for k, v in summary(base[base.code.isin(few)]).items()})
     raw = d.assign(rating=[rating(*r) for r in zip(d.BondRating, d.IssuerRating, d.GuarantorRating, d.Guaranteed)])
     raw = match(raw[raw.Guaranteed == "1"], raw[(raw.Guaranteed == "2") & (raw.kind == "corporate")])
     print("seniority as coded in the file:", {k: round(float(v), 1) for k, v in summary(raw).items()})
@@ -215,7 +220,8 @@ def main():
 
     c, ctl = panel(S, U), ["amort", "lamt"]
     fe = ["rating", "years", "month"]
-    res = [ols(c, ["sec"], fe), ols(c, ["sec", *ctl], fe), ols(c, ["sec", *ctl], ["ym", "rq"]), ols(c[c.amount <= 2e9], ["sec", *ctl], fe)]
+    res = [ols(c, ["sec"], fe), ols(c, ["sec", *ctl], fe), ols(c, ["sec", *ctl], ["ym", "rq"]), ols(c[c.amount <= 2e9], ["sec", *ctl], fe),
+           ols(c[~c.issuer.isin(big)], ["sec", *ctl], fe)]
     for name, key in (("rating", c.rating.str.rstrip("+-")), ("year", c.day.dt.year.astype(str))):
         lv = sorted(key[c.sec == 1].unique())
         x = ols(c.assign(**{f"g{v}": c.sec * (key == v) for v in lv}), [f"g{v}" for v in lv] + ctl, fe)[0]
@@ -235,6 +241,13 @@ def main():
                               years=lambda v: v.tenor.round().astype(int))
         (b, se), n, _, _ = (lambda r: (r[0]["k"], *r[1:]))(ols(x, ["k"], ["years", "month"]))
         print(f"  {name}: {b:.1f} ({se:.1f}), n={n}")
+
+    # Guaranteed subordinated bonds against unsecured bonds with the rating of the guarantor (not lowered by a notch)
+    G = d[d.code == "1s"]
+    G = G.assign(own=G.BondRating.map(notch), rating=[rating(*r, "1") for r in zip(G.BondRating, G.IssuerRating, G.GuarantorRating)])
+    print("guaranteed subordinated: with own rating", int(G.own.notna().sum()), "| equal to the guarantor's", int((G.own == G.GuarantorRating.map(notch)).sum()))
+    x = match(G, U, 180, tenor=1)
+    print("gap to unsecured, 180 days, tenor within a year:", len(x), "bonds, median", round(x["diff"].median(), 1), x.groupby("issuer")["diff"].agg(["size", "median"]).round(1).to_dict("index"))
 
     t = twins(S)
     e = t.groupby(["issuer", "day", "tenor"]).agg(pairs=("diff", "size"), high=("high", lambda v: min(v, key=NOTCHES.index)),
