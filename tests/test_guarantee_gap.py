@@ -44,6 +44,13 @@ class Match(unittest.TestCase):
         self.assertEqual(g.match(self.S, U, size=2)["diff"][0], 20)
         self.assertEqual(g.match(self.S, U, amort=True)["diff"][0], 20)
 
+    def test_same_bank(self):
+        U = bonds([("1", "x", "2024-01-31", 5, "twA", 170, 1e9, 0), ("2", "y", "2024-01-31", 5, "twAA", 190, 1e9, 0)]).assign(bank=["x", "y"])
+        self.assertEqual(g.match(self.S.assign(bank="x"), U, same="bank")["diff"].tolist(), [30])
+        self.assertEqual(g.bank("由第一商業銀行股份有限公司保證"), "第一銀行")
+        self.assertEqual(g.bank("臺灣中小企業銀行股份有限公司"), "臺企銀")
+        self.assertIsNone(g.bank("666000000"))
+
     def test_no_match(self):
         self.assertEqual(len(g.match(self.S, self.S)), 0)
 
@@ -74,6 +81,9 @@ class Other(unittest.TestCase):
         fix = pd.read_csv(g.ROOT / "data/seniority_corrections.csv")
         self.assertTrue(fix.code.is_unique and fix.code.isin(d.BondCode).all())
         self.assertEqual(d[d.code.isin(["1s"])].shape[0], 26)
+        check = pd.read_csv(g.ROOT / "data/seniority_check.csv")
+        self.assertEqual(set(check.code), set(d[d.code == "1"].BondCode))     # every senior guaranteed bond was checked
+        self.assertTrue(check.seniority.eq("senior").all() and check.source.notna().all())
         text = d.GuaranteeDescription.str.contains("次順位")
         self.assertFalse((text & d.code.isin(["1", "2"])).any())              # no subordinated text left in the senior groups
 

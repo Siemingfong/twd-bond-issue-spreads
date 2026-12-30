@@ -6,8 +6,10 @@ This is research code, not investment advice.
 
 ## Main results
 
-- Senior guaranteed bonds pay a median of 11.7 basis points more than unsecured corporate bonds with the same rating notch and tenor issued within 30 days (77 bonds, 95% interval 7.5 to 16.3). Regressions give 10 to 12 basis points.
-- When issue size and repayment type are also matched, only 9 bonds remain and the gap (5.0) is not significant.
+- Senior guaranteed bonds pay a median of 11.3 basis points more than unsecured corporate bonds with the same rating notch and tenor issued within 30 days (76 bonds, 95% interval 7.3 to 16.3). Regressions give 10 to 12 basis points.
+- They pay about 22 basis points more than senior debentures of the same guaranteeing bank (regression with bank, tenor and month effects, standard error 2.9). Matched within 90 days, the median is 28.0 (22 bonds).
+- When issue size and repayment type are also matched, the gap is 5.0 within 30 days (9 bonds, not significant) and 10.3 within 90 days (20 bonds, 95% interval 3.2 to 18.5).
+- The gap is larger in 2026 and is not detectable for guarantors rated twA (10 bonds).
 - The official guarantee code does not flag guaranteed bonds that are also subordinated. 26 such bonds are identified and excluded.
 
 **Correction, 30 December 2026.** The first version treated those 26 bonds as senior and reported 12.5 basis points (84 bonds) and regression estimates of 35 to 39. It also compared tranches with different guarantors using 20 pairs; 10 remain. The analysis of persistence was removed.
@@ -40,12 +42,12 @@ Each bond gets a national-scale rating: its own rating if it has one, otherwise 
 
 `data/issuance/` holds the TPEx issuance files of 29 December 2026 for corporate bonds ([data.gov.tw 11405](https://data.gov.tw/dataset/11405)) and bank debentures ([data.gov.tw 11404](https://data.gov.tw/dataset/11404)).
 
-`data/seniority_corrections.csv` lists 28 bonds whose seniority is not visible in the official code (26 guaranteed, 2 unsecured), with the basis and source of each correction. Three are inferred from an earlier issue of the same issuer.
+`data/seniority_corrections.csv` lists 35 bonds whose seniority is not visible in the official code (26 guaranteed, 9 coded as unsecured). `data/seniority_check.csv` lists the other 136 guaranteed bonds, all titled as ordinary guaranteed bonds. Both files give the source, mostly the list of issue terms published by the Taiwan Depository & Clearing Corporation (TDCC). Seniority is taken from the title of the issue, not from the contracts.
 
 ## Limitations
 
 - Ratings are those of December 2026, not those at issuance.
-- Guaranteed bonds of non-financial issuers were not checked one by one for subordination.
+- It was not verified that a claim under a guarantee and a senior debenture of the bank rank equally.
 - Matured bonds are not in the sample.
 - The coupon is used as the issue yield, which assumes issuance at par.
 

@@ -29,6 +29,16 @@ FILES = {"bond_ISSBD4_data": "corporate", "bond_ISSBD3_data": "bank"}
 NOTCHES = ["twAAA", "twAA+", "twAA", "twAA-", "twA+", "twA", "twA-", "twBBB+", "twBBB"]
 TYPES = {"2": "Unsecured", "1": "Bank-guaranteed", "5": "Subordinated", "1s": "Guaranteed, subordinated"}   # 1s: see corrections
 
+BANKS = {"合作金庫": "合庫", "華南": "華南銀行", "全國農業金庫": "農業金庫", "兆豐": "兆豐銀行", "第一商業": "第一銀行", "中小企業": "臺企銀",
+         "臺灣銀行": "臺銀", "彰化": "彰銀", "永豐": "永豐銀行", "遠東": "遠東銀", "上海": "上海商銀", "土地": "土地銀行", "元大": "元大銀行",
+         "高雄": "高雄銀", "玉山": "玉山銀行"}                       # guarantee description -> issuer name in the debenture file
+
+
+def bank(text):
+    """Guarantor named in a guarantee description, if it has senior debentures in the file."""
+    hit = [v for k, v in BANKS.items() if k in str(text)]
+    return hit[0] if len(hit) == 1 else None
+
 
 def notch(x):
     """National-scale rating on the TRC scale; Fitch AA(twn) becomes twAA. None if not a national rating of twBBB or above."""
@@ -75,11 +85,12 @@ def load():
     return d[ok].reset_index(drop=True), steps
 
 
-def match(S, U, days=30, size=None, amort=False, tenor=0.5):
-    """One row per matched bond in S: the difference from the mean coupon of its matches in U (other issuers only)."""
+def match(S, U, days=30, size=None, amort=False, tenor=0.5, same="rating"):
+    """One row per matched bond in S: the difference from the mean coupon of its matches in U (other issuers only).
+    same: the column that must be equal, "rating" or "bank" (the guarantor of S is the issuer of U)."""
     out = []
     for a in S.itertuples():
-        z = U[(U.rating == a.rating) & ((U.tenor - a.tenor).abs() <= tenor) & ((U.day - a.day).abs().dt.days <= days)
+        z = U[(U[same] == getattr(a, same)) & ((U.tenor - a.tenor).abs() <= tenor) & ((U.day - a.day).abs().dt.days <= days)
               & (U.issuer != a.issuer)]
         if size:
             z = z[(z.lamt - a.lamt).abs() <= np.log(size)]
@@ -147,6 +158,7 @@ def main():
     S = d[d.type == "Bank-guaranteed"]
     U = d[(d.type == "Unsecured") & (d.kind == "corporate")]
     B = d[(d.type == "Unsecured") & (d.kind == "bank")]
+    S, B = S.assign(bank=S.GuaranteeDescription.map(bank)), B.assign(bank=B.issuer)
     print("guaranteed with own rating", int(S.BondRating.map(notch).notna().sum()), "| with issuer rating",
           int(S.IssuerRating.map(notch).notna().sum()), "| first issue", S.day.min().date())
 
@@ -165,6 +177,7 @@ def main():
     base = match(S, U)
     specs = [("Within 30 days (baseline)", base), ("Within 7 days", match(S, U, 7)), ("Within 90 days", match(S, U, 90)),
              ("Similar size and same repayment", match(S, U, size=2, amort=True)),
+             ("\\quad within 90 days", match(S, U, 90, size=2, amort=True)),
              ("Excluding five largest unsecured issuers", match(S, U[~U.issuer.isin(big)])),
              ("Guarantee text names interest", match(S[S.interest], U)), ("Issued in 2026", match(S[S.day >= "2026"], U)),
              ("Issued before 2026", match(S[S.day < "2026"], U)), ("Controls: senior bank debentures", match(S, B))]
@@ -174,16 +187,39 @@ def main():
         rows.append(f"{name} & {s['n']} & {s['issuers']} & {s['median']:.1f} & [{s['lo']:.1f}, {s['hi']:.1f}] & {s['mean']:.1f} & "
                     f"{100 * s['positive']:.0f}\\% & " + ("$<$0.001" if s["p"] < 0.001 else f"{s['p']:.3f}") + " \\\\")
     write("tab_match.tex", rows)
-    G = d[d.type == "Guaranteed, subordinated"]
-    coded = pd.concat([S, G.assign(rating=[rating(*r) for r in zip(G.BondRating, G.IssuerRating, G.GuarantorRating, G.Guaranteed)])])
-    print("seniority ignored, as coded in the file:", {k: round(float(v), 3) for k, v in summary(match(coded, U)).items()})
+    raw = d.assign(rating=[rating(*r) for r in zip(d.BondRating, d.IssuerRating, d.GuarantorRating, d.Guaranteed)])
+    raw = match(raw[raw.Guaranteed == "1"], raw[(raw.Guaranteed == "2") & (raw.kind == "corporate")])
+    print("seniority as coded in the file:", {k: round(float(v), 1) for k, v in summary(raw).items()})
     print("baseline: largest tenor difference %.2f years, mean date difference %.1f days, median controls %d" %
           (base.d_tenor.abs().max(), base.d_days.mean(), base.controls.median()))
 
-    c = pd.concat([S, U]).assign(sec=lambda x: (x.type == "Bank-guaranteed") * 1.0, month=lambda x: x.day.dt.strftime("%Y%m"),
-                                 years=lambda x: x.tenor.round().astype(int))
+    K = S[S.bank.isin(B.bank)]
+    print("guarantor identified and with senior debentures:", len(K), "of", len(S), "| rating differs from the debenture file:",
+          sum(x.rating not in set(B[B.bank == x.bank].rating) for x in K.itertuples()))
+    rows = []
+    for days in (30, 90, 180):
+        x = match(K, B, days, same="bank")
+        v, nb = summary(x), K.set_index("BondCode").bank[x.code].nunique()
+        rows.append(f"Within {days} days & {v['n']} & {v['issuers']} & {nb} & {v['median']:.1f} & [{v['lo']:.1f}, {v['hi']:.1f}] & {v['mean']:.1f} & "
+                    f"{100 * v['positive']:.0f}\\% \\\\")
+    write("tab_bank.tex", rows)
+
+    def panel(*x):
+        return pd.concat(x).assign(sec=lambda x: (x.type == "Bank-guaranteed") * 1.0, month=lambda x: x.day.dt.strftime("%Y%m"),
+                                   years=lambda x: x.tenor.round().astype(int), ym=lambda x: x.years.astype(str) + "/" + x.month,
+                                   rq=lambda x: x.rating + x.day.dt.to_period("Q").astype(str))
+    k = panel(K, B[B.bank.isin(K.bank)])
+    for num in (["sec"], ["sec", "amort", "lamt"]):
+        x = ols(k, num, ["bank", "years", "month"])
+        print("bank, tenor and month effects:", {n: tuple(np.round(v, 1).tolist()) for n, v in x[0].items()}, "n", x[1])
+
+    c, ctl = panel(S, U), ["amort", "lamt"]
     fe = ["rating", "years", "month"]
-    res = [ols(c, ["sec"], fe), ols(c, ["sec", "amort", "lamt"], fe), ols(c[c.day >= "2022"], ["sec", "amort", "lamt"], fe)]
+    res = [ols(c, ["sec"], fe), ols(c, ["sec", *ctl], fe), ols(c, ["sec", *ctl], ["ym", "rq"]), ols(c[c.amount <= 2e9], ["sec", *ctl], fe)]
+    for name, key in (("rating", c.rating.str.rstrip("+-")), ("year", c.day.dt.year.astype(str))):
+        lv = sorted(key[c.sec == 1].unique())
+        x = ols(c.assign(**{f"g{v}": c.sec * (key == v) for v in lv}), [f"g{v}" for v in lv] + ctl, fe)[0]
+        print("gap by", name, {v: (*np.round(x[f"g{v}"], 1).tolist(), int((c.sec * (key == v)).sum())) for v in lv})
     rows = []
     for v, name in (("sec", "Bank-guaranteed"), ("amort", "Amortizing"), ("lamt", "Log issue size")):
         rows.append(f"{name} & " + " & ".join(f"{r[0][v][0]:.1f}" if v in r[0] else "" for r in res) + " \\\\")
