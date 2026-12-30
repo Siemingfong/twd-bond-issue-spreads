@@ -17,7 +17,8 @@ files = [pd.read_csv(p, encoding="cp950", dtype=str) for p in sorted((PRIVATE / 
 b, inc = (pd.concat([f for f in files if c in f]) for c in ("資產總計", "稅前淨利（淨損）"))
 assert set(b["季別"]) == set(inc["季別"]) == {"4"}
 inc = pd.DataFrame(dict(IssuerCode=inc["公司代號"].str.strip(), fy=inc["年度"].astype(int) + 1911, profit=num(inc["稅前淨利（淨損）"]) / 1e6)).drop_duplicates(["IssuerCode", "fy"])
-b = pd.DataFrame(dict(IssuerCode=b["公司代號"].str.strip(), fy=b["年度"].astype(int) + 1911, assets=num(b["資產總計"]) / 1e6, lev=100 * num(b["負債總計"]) / num(b["資產總計"])))
+b = pd.DataFrame(dict(IssuerCode=b["公司代號"].str.strip(), fy=b["年度"].astype(int) + 1911, assets=num(b["資產總計"]) / 1e6, lev=100 * num(b["負債總計"]) / num(b["資產總計"]),
+                      equity=num(b["歸屬於母公司業主之權益合計"]).fillna(num(b["權益總計"])) / 1e6))
 b = b.drop_duplicates(["IssuerCode", "fy"]).merge(inc, on=["IssuerCode", "fy"], how="left").assign(roa=lambda x: 100 * x.profit / x.assets)
 d, _ = g.load()
 
@@ -79,3 +80,8 @@ L = add(d[d.type == "Bank-guaranteed"], 1).assign(bank=lambda x: x.GuaranteeDesc
 V = add(d[(d.type == "Unsecured") & (d.kind == "corporate")], 1)
 row("published accounts only, corporate", pool(L[L.assets.notna()], V[V.assets.notna()]), ["sec", "size", "lev", "roa"], corp)
 row("published accounts only, guaranteed bonds", pool(L[L.assets.notna()]), ["size", "lev", "roa"], ["rating", "years", "quarter"])
+# The limit for insurers: corporate bonds of one company up to 10 percent of its equity
+cap, size = S.equity / 10, S.amount / 1e9
+print("10 percent of equity, NT$bn, median", round(cap.median(), 2), "| relative to the issue, median", round((cap / size).median(), 2), "| below the issue", (cap < size).sum(), "| below half of it", (cap < size / 2).sum(), "of", len(S))
+own_debt = S.assign(o=pd.to_numeric(S.OutstandingAmount, errors="coerce") / 1e9, cap=cap).sort_values("day").groupby("issuer").agg(o=("o", "sum"), cap=("cap", "last"))
+print("relative to all senior guaranteed bonds of the issuer outstanding, median", round((own_debt.cap / own_debt.o).median(), 2))

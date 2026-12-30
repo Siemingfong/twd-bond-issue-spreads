@@ -89,6 +89,28 @@ gone, new = set(cur.code) - set(iss.code), set(iss.code) - set(cur.code)
 print("matched with current ratings", len(cur), "| at issuance", len(iss), "| both", len(set(cur.code) & set(iss.code)), "| lost", len(gone), "of which no fair yield", len(gone - set(S.BondCode)), "| gained", len(new))
 print("median absolute difference from the fair yield:", {n: round(z["diff"].abs().median(), 1) for n, z in (("guaranteed", S), ("unsecured", U), ("without five largest", U[~U.issuer.isin(big)]))})
 
+# Out of time: add the median deviation of guaranteed bonds issued in 2022 to 2024 to the fair yield of later issues
+add = S[S.day < "2025"]["diff"].median()
+print("add-on from", (S.day < "2025").sum(), "bonds of", S[S.day < "2025"].issuer.nunique(), "issuers:", round(add, 1))
+rng, rows = np.random.default_rng(1), []
+for name, z in (("Guaranteed", S), ("Unsecured", U)):
+    for y in (2025, 2026):
+        q = z[z.day.dt.year == y]
+        gain = (q["diff"] - add).abs() - q["diff"].abs()
+        by = [gain[q.issuer == i].to_numpy() for i in q.issuer.unique()]
+        lo, hi = np.percentile([np.concatenate([by[i] for i in rng.integers(0, len(by), len(by))]).mean() for _ in range(5000)], [2.5, 97.5])
+        cells = [f"{name}, {y}", len(q), len(by), f"{q['diff'].abs().mean():.1f}", f"{(q['diff'] - add).abs().mean():.1f}", f"{gain.mean():.1f}", f"[{lo:.1f}, {hi:.1f}]", f"{(q['diff'] - add).median():.1f}"]
+        rows.append(re.sub(r"(?<![\w.])-(?=\d)", "$-$", " & ".join(map(str, cells)) + " \\\\"))
+        print(rows[-1])
+(ROOT / "results/tab_oos.tex").write_text("\n".join(rows) + "\n")
+z = S.sort_values("day")
+r = pd.DataFrame([(t.day.year, abs(t.diff), abs(t.diff - z[z.day < t.day.replace(day=1)]["diff"].median())) for t in z[z.day >= "2023"].itertuples()], columns=["year", "official", "adjusted"])
+print("add-on updated every month from all earlier issues, mean absolute error:", r.groupby("year").mean().round(1).to_dict("index"))
+# Size of the deviation in money, bond by bond at par with annual coupons, repayment at maturity
+price = lambda c, y, n: sum(c / (1 + y) ** k for k in range(1, n + 1)) + (1 + y) ** -n
+effect = [price(t.y / 1e4, (t.y - t.diff) / 1e4, max(1, round(t.tenor))) - 1 for t in S.itertuples()]
+print("official price above par: at the median deviation, 5 years", round(100 * (price(.0196, .0196 - S["diff"].median() / 1e4, 5) - 1), 2), "% | sum over", len(S), "bonds, NT$bn", round((np.array(effect) * S.amount).sum() / 1e9, 2), "of", round(S.amount.sum() / 1e9, 1), "| amount-weighted deviation", round((S["diff"] * S.amount).sum() / S.amount.sum(), 1))
+
 # Do bonds of one issuer, issued on different dates, share a component? Correlation of residuals, against random permutations
 z = c[c.sec == 1].assign(quarter=lambda v: v.day.dt.to_period("Q").astype(str), year=lambda v: v.day.dt.year.astype(str))
 same = (z.issuer.to_numpy()[:, None] == z.issuer.to_numpy()) & (z.day.to_numpy()[:, None] != z.day.to_numpy())

@@ -41,7 +41,7 @@ python3 src/fair_check.py
 python3 src/issuer_check.py
 ```
 
-The first compares coupons with the official fair yields, the second adds the size, leverage and profitability of the issuer.
+The first compares coupons with the official fair yields and tests a fixed add-on on later issues, the second adds the size, leverage and profitability of the issuer.
 
 Run the tests:
 

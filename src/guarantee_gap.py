@@ -324,6 +324,9 @@ def main():
     x = match(G, U, 180, tenor=1)
     print("gap to unsecured, 180 days, tenor within a year:", len(x), "bonds, median", round(x["diff"].median(), 1), x.groupby("issuer")["diff"].agg(["size", "median"]).round(1).to_dict("index"))
 
+    x = match(d[d.code == "1s"], U, 180, tenor=1)
+    print("the same with the rating lowered by one notch, as in the TPEx rule:", len(x), "bonds, median", round(x["diff"].median(), 1))
+
     t = twins(S)
     e = t.groupby(["issuer", "day", "tenor"]).agg(pairs=("diff", "size"), high=("high", lambda v: min(v, key=NOTCHES.index)),
                                                   low=("low", lambda v: max(v, key=NOTCHES.index)), max_diff=("diff", lambda v: v.abs().max()))
