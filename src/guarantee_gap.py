@@ -259,6 +259,11 @@ def main():
         q = ols(x.assign(names=x.sec * x.interest), ["sec", "names", *ctl], f)[0]
         print(f"guarantee text names interest minus other, {name}:", tuple(np.round(q["names"], 1).tolist()), int((x.sec * x.interest).sum()))
 
+    q = ols(split(c).assign(names=c.sec * c.interest, sec26=c.sec * (c.day >= "2026")), ["sec", "names", "con", "sec26", *ctl], fe)[0]
+    print("guarantee text names interest, with effects for construction and 2026:", tuple(np.round(q["names"], 1).tolist()))
+    q = ols(S.assign(names=S.interest * 1.0, con=S.construction * 1.0, quarter=S.day.dt.to_period("Q").astype(str), years=S.tenor.round().astype(int)), ["names", "con", *ctl], ["rating", "years", "quarter"])[0]
+    print("guarantee text names interest, guaranteed bonds only:", tuple(np.round(q["names"], 1).tolist()))
+
     # Three classes in one regression: how much of the gap to debentures do unsecured corporate bonds show as well?
     x = panel(S, B, U).assign(deb=lambda v: (v.kind == "bank") * 1.0)
     x["cor"] = 1 - x.sec - x.deb

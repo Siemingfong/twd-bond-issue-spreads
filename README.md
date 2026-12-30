@@ -1,6 +1,6 @@
 # Bank guarantees in the New Taiwan dollar bond market
 
-Data and code for a comparison of coupons on bank-guaranteed and unsecured New Taiwan dollar corporate bonds with the same credit rating. Everything runs from the data in this repository; nothing is downloaded. The paper also compares coupons with the daily fair yields on the TPEx website; those files are not openly licensed and are not included here.
+Data and code for a comparison of coupons on bank-guaranteed and unsecured New Taiwan dollar corporate bonds with the same credit rating. The main script runs from the data in this repository; nothing is downloaded. The paper also uses daily fair yields from the TPEx website and annual accounts from the Market Observation Post System. Those files are not openly licensed: the code for them is here, the data are not.
 
 This is research code, not investment advice.
 
@@ -30,6 +30,18 @@ Write the tables and the figure to `results/` (about 10 seconds):
 ```bash
 python3 src/guarantee_gap.py
 ```
+
+Two further scripts need files that are not included. The header of each script lists them. Put them in `private/` (ignored by git) or in the folder named by `PRIVATE_DATA`:
+
+```bash
+python3 src/fair_check.py
+```
+
+```bash
+python3 src/issuer_check.py
+```
+
+The first compares coupons with the official fair yields, the second adds the size, leverage and profitability of the issuer.
 
 Run the tests:
 
