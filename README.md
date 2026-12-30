@@ -59,7 +59,7 @@ Each bond gets a national-scale rating: its own rating if it has one, otherwise 
 
 `data/seniority_corrections.csv` lists 35 bonds whose seniority is not visible in the code of the open files (26 guaranteed, 9 coded as unsecured). `data/seniority_check.csv` lists the other 136 guaranteed bonds, all titled as ordinary guaranteed bonds. Both files give the source, mostly the list of issue terms published by the Taiwan Depository & Clearing Corporation (TDCC). Seniority is taken from the title of the issue, not from the contracts.
 
-`data/construction_issuers.csv` lists the 26 issuers of guaranteed bonds in the exchange industry category building materials and construction (建材營造), as shown by public market data sites in December 2026.
+`data/construction_issuers.csv` lists the 26 issuers of guaranteed bonds in the category building materials and construction (建材營造) of the official industry classification of the Taiwan Stock Exchange and the TPEx, checked in December 2026.
 
 ## Limitations
 
