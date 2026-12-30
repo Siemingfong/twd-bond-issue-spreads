@@ -10,6 +10,7 @@ This is research code, not investment advice.
 - They pay about 22 basis points more than senior debentures of the same guaranteeing bank (regression with bank, tenor and month effects, standard error 2.9). Matched within 90 days, the median is 28.0 (22 bonds).
 - When issue size and repayment type are also matched, the gap is 5.0 within 30 days (9 bonds, not significant) and 10.3 within 90 days (20 bonds, 95% interval 3.2 to 18.5).
 - Without the five largest unsecured issuers as controls, the median is 5.0 within 30 days (21 bonds) and 16.0 within 90 days (47 bonds). The regression without them gives 11.1.
+- 94 of the 136 guaranteed bonds are issued by construction companies. Against corporate bonds the regression gap is 13.2 for them and 5.4 (standard error 2.9) for other issuers. Against the debentures of the guarantor it is 22 for both.
 - The gap is larger in 2026 and is not detectable for guarantors rated twA (10 bonds).
 - The guarantee code in the open data files does not flag guaranteed bonds that are also subordinated. 26 such bonds are identified and analyzed separately.
 
@@ -44,6 +45,8 @@ Each bond gets a national-scale rating: its own rating if it has one, otherwise 
 `data/issuance/` holds the TPEx issuance files of 29 December 2026 for corporate bonds ([data.gov.tw 11405](https://data.gov.tw/dataset/11405)) and bank debentures ([data.gov.tw 11404](https://data.gov.tw/dataset/11404)).
 
 `data/seniority_corrections.csv` lists 35 bonds whose seniority is not visible in the code of the open files (26 guaranteed, 9 coded as unsecured). `data/seniority_check.csv` lists the other 136 guaranteed bonds, all titled as ordinary guaranteed bonds. Both files give the source, mostly the list of issue terms published by the Taiwan Depository & Clearing Corporation (TDCC). Seniority is taken from the title of the issue, not from the contracts.
+
+`data/construction_issuers.csv` lists the 26 issuers of guaranteed bonds in the exchange industry category building materials and construction (建材營造), as shown by public market data sites in December 2026.
 
 ## Limitations
 

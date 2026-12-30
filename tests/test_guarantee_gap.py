@@ -32,6 +32,14 @@ class Rating(unittest.TestCase):
         self.assertIsNone(g.rating("", "twA", "", "1"))                      # issuer rating is not used for guaranteed
 
 
+class Construction(unittest.TestCase):
+    def test_list(self):
+        d, _ = g.load()
+        names = set(pd.read_csv(g.DATA.parent / "construction_issuers.csv").issuer)
+        self.assertEqual(names - set(d[d.type == "Bank-guaranteed"].issuer), set())       # every name matches the data
+        self.assertFalse(d[(d.type == "Unsecured") & (d.kind == "corporate")].construction.any())
+
+
 class Match(unittest.TestCase):
     S = bonds([("S", "a", "2024-01-31", 5, "twAA", 200, 1e9, 0)])
 

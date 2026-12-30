@@ -34,6 +34,11 @@ BANKS = {"合作金庫": "合庫", "華南": "華南銀行", "全國農業金庫
          "高雄": "高雄銀", "玉山": "玉山銀行"}                       # guarantee description -> issuer name in the debenture file
 
 
+UNDERWRITERS = ["合作金庫", "兆豐", "華南", "第一金", "臺銀", "彰化", "臺灣土地", "永豐", "台中銀", "玉山", "富邦", "元大", "群益", "凱基", "元富",
+                "國泰", "中國信託", "統一", "台新"]                                     # one name per group; other names form one group
+STATE = ["合作金庫", "兆豐", "華南", "第一金", "臺銀", "彰化", "臺灣土地"]                    # groups of the large state-linked banks
+
+
 def bank(text):
     """Guarantor named in a guarantee description, if it has senior debentures in the file."""
     hit = [v for k, v in BANKS.items() if k in str(text)]
@@ -72,6 +77,8 @@ def load():
     d["code"] = d.Guaranteed.mask(sub, d.Guaranteed.map({"1": "1s", "2": "5"}))
     d["issuer"], d["type"] = d.IssuerName.str.strip(), d.code.map(TYPES)
     d["rating"] = [rating(*r) for r in zip(d.BondRating, d.IssuerRating, d.GuarantorRating, d.code)]
+    d["construction"] = d.issuer.isin(pd.read_csv(ROOT / "data/construction_issuers.csv").issuer)
+    d["house"] = d.Underwriter.fillna("").map(lambda t: next((k for k in UNDERWRITERS if k in t), "other"))
     d["interest"] = d.GuaranteeDescription.str.contains("利息|從屬")                    # text names interest or accessory debts
     keep = [("with a maturity date", d.maturity.notna()),
             ("fixed positive coupon in New Taiwan dollars", (d.y > 0) & (d.InterestBasis == "1") & (d.Currency == "1")),
@@ -110,8 +117,8 @@ def summary(r, n_boot=2000):
                 positive=(r["diff"] > 0).mean(), p=stats.wilcoxon([g.mean() for g in by]).pvalue)
 
 
-def ols(x, num, cat):
-    """Coefficients with issuer-clustered (CR1) standard errors, bonds, issuers, adjusted R2."""
+def ols(x, num, cat, cluster="issuer"):
+    """Coefficients with clustered (CR1) standard errors, bonds, issuers, adjusted R2."""
     cols = [np.ones(len(x))] + [x[c].to_numpy(float) for c in num]
     for c in cat:
         v = x[c].astype(str)
@@ -120,7 +127,7 @@ def ols(x, num, cat):
     P = np.linalg.pinv(X.T @ X)
     b = P @ X.T @ y
     e, k, n = y - X @ b, np.linalg.matrix_rank(X), len(y)
-    g = pd.factorize(x.issuer)[0]
+    g = pd.factorize(x[cluster])[0]
     G = g.max() + 1
     S = np.zeros((G, X.shape[1]))
     np.add.at(S, g, X * e[:, None])
@@ -218,8 +225,37 @@ def main():
         x = ols(k, num, ["bank", "years", "month"])
         print("bank, tenor and month effects:", {n: tuple(np.round(v, 1).tolist()) for n, v in x[0].items()}, "n", x[1])
 
+    x = ols(k, ["sec"], ["bank", "years", "month"], "bank")
+    print("same, clustered by bank:", tuple(np.round(x[0]["sec"], 1).tolist()), "banks", x[2])
+
     c, ctl = panel(S, U), ["amort", "lamt"]
     fe = ["rating", "years", "month"]
+
+    # Construction companies against other issuers of guaranteed bonds
+    print("construction:", int(S.construction.sum()), "of", len(S), "guaranteed bonds,", S[S.construction].issuer.nunique(), "issuers | unsecured", int(U.construction.sum()))
+    split = lambda x: x.assign(con=x.sec * x.construction, non=x.sec * ~x.construction)
+    est = lambda v: f"{v[0]:.1f} & ({v[1]:.1f})"
+    groups, rows = ((S[S.construction], K[K.construction]), (S[~S.construction], K[~K.construction])), []
+    for name, days in (("Matched, corporate bonds, 30 days", 30), ("Matched, corporate bonds, 90 days", 90)):
+        v = [summary(match(a, U, days)) for a, _ in groups]
+        rows.append(f"{name} & " + " & ".join(f"{q['median']:.1f} & [{q['lo']:.1f}, {q['hi']:.1f}] & {q['n']}" for q in v) + " \\\\")
+    v = [ols(panel(a, U), ["sec", *ctl], fe)[0]["sec"] for a, _ in groups]
+    rows.append("Regression, corporate bonds & " + " & ".join(f"{est(q)} & {len(a)}" for q, (a, _) in zip(v, groups)) + " \\\\")
+    v = [ols(panel(b, B[B.bank.isin(b.bank)]), ["sec", *ctl], ["bank", "years", "month"])[0]["sec"] for _, b in groups]
+    rows.append("Regression, debentures of the guarantor & " + " & ".join(f"{est(q)} & {len(b)}" for q, (_, b) in zip(v, groups)) + " \\\\")
+    write("tab_sector.tex", rows)
+    for name, x, f in (("corporate bonds", c, fe), ("debentures of the guarantor", k, ["bank", "years", "month"])):
+        q = ols(split(x), ["sec", "con", *ctl], f)[0]
+        print(f"construction minus other, {name}:", tuple(np.round(q["con"], 1).tolist()))
+    q = ols(split(panel(S)), ["con", *ctl], fe)[0]
+    print("construction minus other, guaranteed bonds only:", tuple(np.round(q["con"], 1).tolist()))
+    lead = [ols(c[lambda x: ~((x.sec == 1) & (x.GuaranteeDescription.str[:6] == b))], ["sec", *ctl], fe)[0]["sec"][0]
+            for b in S.GuaranteeDescription.str[:6].unique()]
+    print("leaving out one guarantor at a time: %.1f to %.1f" % (min(lead), max(lead)))
+    print("underwriter in a state-linked bank group:", int(S.house.isin(STATE).sum()), "of", len(S), "| unsecured", int(U.house.isin(STATE).sum()), "of", len(U))
+    print("with underwriter effects:", tuple(np.round(ols(c, ["sec", *ctl], [*fe, "house"])[0]["sec"], 1).tolist()))
+    left = pd.to_numeric(S.OutstandingAmount) / 1e9
+    print("outstanding, NT$ billion: %.0f, construction %.0f" % (left.sum(), left[S.construction].sum()))
     res = [ols(c, ["sec"], fe), ols(c, ["sec", *ctl], fe), ols(c, ["sec", *ctl], ["ym", "rq"]), ols(c[c.amount <= 2e9], ["sec", *ctl], fe),
            ols(c[~c.issuer.isin(big)], ["sec", *ctl], fe)]
     for name, key in (("rating", c.rating.str.rstrip("+-")), ("year", c.day.dt.year.astype(str))):
