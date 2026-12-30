@@ -11,6 +11,7 @@ This is research code, not investment advice.
 - When issue size and repayment type are also matched, the gap is 5.0 within 30 days (9 bonds, not significant) and 10.3 within 90 days (20 bonds, 95% interval 3.2 to 18.5).
 - Without the five largest unsecured issuers as controls, the median is 5.0 within 30 days (21 bonds) and 16.0 within 90 days (47 bonds). The regression without them gives 11.1.
 - 94 of the 136 guaranteed bonds are issued by construction companies. Against corporate bonds the regression gap is 13.2 for them and 5.4 (standard error 2.9) for other issuers, but the matched medians are 11.8 and 10.5, so the evidence on the industry is mixed. Against the debentures of the guarantor the gap is 22 for both.
+- Unsecured corporate bonds also pay 7 (all debentures) to 11 (debentures of the guaranteeing banks) more than bank debentures of the same rating, so a third to a half of the gap to debentures is not specific to guaranteed bonds.
 - The gap to corporate bonds is larger in 2026, but the same holds for senior bank debentures. It is not detectable for guarantors rated twA (10 bonds).
 - The guarantee code in the open data files does not flag guaranteed bonds that are also subordinated. 26 such bonds are identified and analyzed separately.
 
