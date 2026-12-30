@@ -89,6 +89,14 @@ gone, new = set(cur.code) - set(iss.code), set(iss.code) - set(cur.code)
 print("matched with current ratings", len(cur), "| at issuance", len(iss), "| both", len(set(cur.code) & set(iss.code)), "| lost", len(gone), "of which no fair yield", len(gone - set(S.BondCode)), "| gained", len(new))
 print("median absolute difference from the fair yield:", {n: round(z["diff"].abs().median(), 1) for n, z in (("guaranteed", S), ("unsecured", U), ("without five largest", U[~U.issuer.isin(big)]))})
 
+# Deviation by year of issue: bonds, issuers, median and quartiles
+def by_year(q):
+    v = q["diff"]
+    return [str(len(q)), str(q.issuer.nunique()), f"{v.median():.1f}", f"[{v.quantile(.25):.1f}, {v.quantile(.75):.1f}]"]
+rows = [re.sub(r"(?<![\w.])-(?=\d)", "$-$", " & ".join([str(y)] + by_year(S[S.day.dt.year == y]) + by_year(U[U.day.dt.year == y])) + " \\\\") for y in range(2022, 2027)]
+print("\n".join(rows))
+(ROOT / "results/tab_year.tex").write_text("\n".join(rows) + "\n")
+
 # Out of time: add the median deviation of guaranteed bonds issued in 2022 to 2024 to the fair yield of later issues
 add = S[S.day < "2025"]["diff"].median()
 print("add-on from", (S.day < "2025").sum(), "bonds of", S[S.day < "2025"].issuer.nunique(), "issuers:", round(add, 1))
